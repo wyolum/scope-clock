@@ -2,9 +2,11 @@
 
 An analog clock drawn on an oscilloscope in XY mode by a Raspberry Pi Pico 2 W. It gets the time over Wi-Fi, so it can run from the scope's own USB port with no computer.
 
-![The clock running on a Rigol DS1054Z](images/2026-12-31_clock_running.png)
+![The clock running on a Rigol DS1054Z](images/2026-12-31_scope_clock_photo.jpg)
 
-*Running on a Rigol DS1054Z at 11:40:48. This snap is from the first version; the Wi-Fi version draws the same face.*
+![Screen capture of the clock](images/2026-12-31_clock_running.png)
+
+*A screen capture from the same scope, at 11:40:48. This snap is from the first version; the Wi-Fi version draws the same face.*
 
 ## Parts
 
@@ -26,6 +28,10 @@ An analog clock drawn on an oscilloscope in XY mode by a Raspberry Pi Pico 2 W. 
 | X | GP16, pin 21 | two filter stages | CH1 probe tip |
 | Y | GP17, pin 22 | two filter stages | CH2 probe tip |
 | Ground | GND, pins 23 and 18 | | capacitors and both probe ground clips |
+
+<img src="images/2026-12-31_breadboard_photo.jpg" alt="The Pico 2 W and both filters on a breadboard, with the probes on" width="400">
+
+*The same circuit on a breadboard. Here the ground wire comes from a GND pin nearer the USB end; any GND pin works, since they are joined on the Pico.*
 
 Each filter stage is 220 ohm in series, then 100 nF to ground. The picture says "USB to the Mac", but once the program is loaded any USB power will do, including the scope's front port.
 
@@ -78,7 +84,9 @@ python3 2026-12-31_scope_clock/scope_xy.py restore
 
 ## Phone setup
 
-![The setup screen](images/2026-12-31_setup_screen.png)
+![The setup screen on the scope](images/2026-12-31_setup_screen_photo.jpg)
+
+![Screen capture of the setup screen](images/2026-12-31_setup_screen.png)
 
 1. Power the Pico. With no saved Wi-Fi, the scope shows SETUP / JOIN / CLOCK.
 2. On your phone, join the Wi-Fi network `CLOCK`. It has no password. If the phone warns that there is no internet, stay connected.
