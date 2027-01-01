@@ -1,0 +1,7 @@
+build/
+__pycache__/
+.DS_Store
+# saved by scope_xy.py: your own scope's settings
+*_my_scope_settings.json
+*_settings_before_*.json
+*_close_look.json

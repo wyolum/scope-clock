@@ -1,0 +1,137 @@
+# Scope clock
+
+An analog clock drawn on an oscilloscope in XY mode by a Raspberry Pi Pico 2 W. It gets the time over Wi-Fi, so it can run from the scope's own USB port with no computer.
+
+![The clock running on a Rigol DS1054Z](images/2026-12-31_clock_running.png)
+
+*Running on a Rigol DS1054Z at 11:40:48. This snap is from the first version; the Wi-Fi version draws the same face.*
+
+## Parts
+
+| Part | Quantity |
+|---|---|
+| Raspberry Pi Pico 2 W | 1 |
+| 220 ohm resistor | 4 |
+| 100 nF film capacitor (63 V used here) | 4 |
+| Breadboard and jumper wires, or perfboard | 1 set |
+| Oscilloscope with XY mode, and two probes | 1 |
+| Micro USB data cable | 1 |
+
+## Wiring
+
+![Wiring](2026-12-31_scope_clock/2026-12-31_wiring.png)
+
+| Signal | From | Through | To |
+|---|---|---|---|
+| X | GP16, pin 21 | two filter stages | CH1 probe tip |
+| Y | GP17, pin 22 | two filter stages | CH2 probe tip |
+| Ground | GND, pins 23 and 18 | | capacitors and both probe ground clips |
+
+Each filter stage is 220 ohm in series, then 100 nF to ground. The picture says "USB to the Mac", but once the program is loaded any USB power will do, including the scope's front port.
+
+If the lines look thick or doubled, check the capacitors and their ground wires first. A loose jumper there split every line in two on the first build.
+
+## Load the program
+
+1. Hold BOOTSEL on the Pico while plugging it into a computer. A USB drive appears.
+2. Copy [2026-12-31_scope_clock_wifi.uf2](2026-12-31_scope_clock_wifi/2026-12-31_scope_clock_wifi.uf2) onto it. The Pico restarts and runs the clock.
+
+To build it yourself, install the [arduino-pico](https://github.com/earlephilhower/arduino-pico) core (5.6.1 was used), then:
+
+```
+arduino-cli compile -b rp2040:rp2040:rpipico2w:freq=150 2026-12-31_scope_clock_wifi
+```
+
+The `freq=150` matters: the program refuses to run at another clock speed.
+
+## Scope setup
+
+These are the settings used on a Rigol DS1054Z. Other scopes need the same things under other names.
+
+| Setting | CH1 and CH2 |
+|---|---|
+| Probe | 10X, on the probe's switch and in the channel menu |
+| Scale | 400 mV per division (needs fine adjust, called Vernier) |
+| Offset | -1.65 V, which centers the face |
+| Coupling | DC |
+| Bandwidth limit | 20 MHz |
+| Invert | off |
+
+Then:
+
+1. Set the time base to XY.
+2. Set the horizontal scale to 2 ms per division. Do this after switching to XY, which resets it.
+3. Set the display type to Dots, so no lines are drawn across the jumps.
+4. Turn the waveform brightness all the way up.
+
+### Or let a Mac do it
+
+With the DS1054Z on the Mac's USB, `scope_xy.py` makes all these settings, and saves yours first:
+
+```
+brew install libusb
+python3 2026-12-31_scope_clock/scope_xy.py setup
+python3 2026-12-31_scope_clock/scope_xy.py restore
+```
+
+`restore` puts your settings back. If a probe's switch is at 1X, add `ch1=1x` or `ch2=1x` to `setup`. It is written for an Apple silicon Mac with Homebrew in `/opt/homebrew`.
+
+## Phone setup
+
+![The setup screen](images/2026-12-31_setup_screen.png)
+
+1. Power the Pico. With no saved Wi-Fi, the scope shows SETUP / JOIN / CLOCK.
+2. On your phone, join the Wi-Fi network `CLOCK`. It has no password. If the phone warns that there is no internet, stay connected.
+3. The setup page may open by itself. If not, go to `http://192.168.42.1`. The scope shows that address once a phone has joined.
+4. Pick your Wi-Fi network (2.4 GHz only) and type its password.
+5. Check the time zone, which is read from your phone, and press **Save and connect**.
+6. The `CLOCK` hotspot goes away, and the scope should show the time within a minute. If the setup screen comes back, the password was probably wrong.
+
+Later, `http://scopeclock.local` on the same Wi-Fi lets you change the time zone or forget the Wi-Fi.
+
+**About the password:** the hotspot is open and the page is not encrypted, so the password crosses the air in the clear for that one moment. It is then kept unencrypted in the Pico's flash. It is never printed or shown. Press **Forget the saved Wi-Fi** before giving the Pico away.
+
+## What the scope shows
+
+| Screen | Meaning |
+|---|---|
+| Clock face | The time is set |
+| Circle with an X | The time isn't set yet, and it is trying the Wi-Fi |
+| SETUP / JOIN / CLOCK | Join the hotspot from a phone |
+| SETUP / 192.168 / .42.1 | A phone has joined: open this address |
+
+If the clock already has the time but loses the Wi-Fi, it keeps running and shows the setup words for 5 seconds in every 30.
+
+## How it works
+
+- Two PWM outputs at 293 kHz, smoothed by the filters, steer the beam. DMA sends 5,860 points per frame, 50 frames a second, so the picture doesn't stutter.
+- The beam can't be switched off, so the face is drawn as nearly one continuous path.
+- One core draws. The other handles Wi-Fi and asks for network time (NTP) every hour.
+
+## Without Wi-Fi
+
+`set_time.py` sets the clock from a Mac over USB. Give it the Pico's serial port:
+
+```
+python3 2026-12-31_scope_clock_wifi/set_time.py /dev/cu.usbmodemXXXX
+```
+
+## What's here
+
+| Folder | Contents |
+|---|---|
+| `2026-12-31_scope_clock_wifi` | **The current version.** Program, scope snaps, and tests in `sim/` |
+| `2026-12-31_scope_clock` | The first version, set over USB only. Also the wiring picture, `scope_xy.py`, scope snaps and the filter simulation |
+| `2026-12-31_scope` | `scope_read.py`, which the other scripts use to talk to the scope |
+
+The folders sit side by side because the scripts look for each other there. To run the tests on a Mac (needs clang, NumPy and matplotlib):
+
+```
+python3 2026-12-31_scope_clock_wifi/sim/test_all.py
+```
+
+The date formula in `timekeeping.h` closely follows the one published by Howard Hinnant.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The prebuilt `.uf2` files also contain the arduino-pico core and its libraries, which have their own licenses.
