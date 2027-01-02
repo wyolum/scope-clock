@@ -120,10 +120,10 @@ class Brain {
   }
 };
 
-// What the scope should show. The first three can be picked on the page.
-enum View { VIEW_CLOCK, VIEW_GLOBE, VIEW_TESSERACT, VIEW_NOT_SET, VIEW_JOIN_HOTSPOT, VIEW_OPEN_PAGE };
-const int N_PICKS = 3;
-const char *const PICK_NAMES[N_PICKS] = {"Clock", "Globe", "Tesseract"};
+// What the scope should show. The first four can be picked on the page.
+enum View { VIEW_CLOCK, VIEW_GLOBE, VIEW_TESSERACT, VIEW_CSV, VIEW_NOT_SET, VIEW_JOIN_HOTSPOT, VIEW_OPEN_PAGE };
+const int N_PICKS = 4;
+const char *const PICK_NAMES[N_PICKS] = {"Clock", "Globe", "Tesseract", "CSV"};
 
 // -1 if there is no such picture. Capitals don't matter.
 inline int pick_from_name(const char *name) {

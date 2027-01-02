@@ -9,6 +9,9 @@ const float SHORT_RIM = 205;         // counts, 1.32 V; leaves room for the lead
 const float LEAD = 19.3f;            // samples: 3 x 220 ohm x 100 nF x 293 kHz, the delay of the two RC stages
 const float LEAD2 = 41.6f;           // samples squared: (220 ohm x 100 nF x 293 kHz)^2
 
+// The chip has a square root instruction; hypotf is many times slower.
+inline float distance(Pt a, Pt b) { float x = a.x - b.x, y = a.y - b.y; return sqrtf(x * x + y * y); }
+
 // Undoes the filters: sends p + LEAD p' + LEAD2 p'', so that what comes out of them is p.
 // That takes the sample after, so it runs one behind. Clipped to what the PWM can do.
 class Tracer {
@@ -26,7 +29,7 @@ class Tracer {
     now_ = p;
   }
   void line(Pt a, Pt b) {
-    float l = hypotf(a.x - b.x, a.y - b.y);
+    float l = distance(a, b);
     if (d_ < l) {
       float ux = (b.x - a.x) / l, uy = (b.y - a.y) / l;
       for (; d_ < l; d_ += step_) emit({a.x + ux * d_, a.y + uy * d_});

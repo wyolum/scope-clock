@@ -101,12 +101,39 @@ Later, `http://scopeclock.local` on the same Wi-Fi lets you pick the picture, ch
 
 ![The three views, simulated](2026-12-31_scope_clock_wifi/2027-01-02_three_views_simulated.png)
 
-Open `http://scopeclock.local` and press **Clock**, **Globe** or **Tesseract**. The scope changes at once, and the choice is kept when the power goes off. The time keeps running and syncing behind the globe and the tesseract.
+Open `http://scopeclock.local` and press **Clock**, **Globe**, **Tesseract** or **Draw from CSV**. The scope changes at once, and the choice is kept when the power goes off. The time keeps running and syncing behind the other pictures.
 
 - **Globe:** one turn in 48 seconds, seen from 15 degrees north.
 - **Tesseract:** a cube in four dimensions, one turn in 12 seconds. All 32 edges are one closed line.
 
-Over USB serial, `SHOW CLOCK`, `SHOW GLOBE` and `SHOW TESSERACT` do the same.
+Over USB serial, `SHOW CLOCK`, `SHOW GLOBE`, `SHOW TESSERACT` and `SHOW CSV` do the same.
+
+## Draw from CSV
+
+![Drawings and refused files, simulated](2026-12-31_scope_clock_wifi/2027-01-02_csv_tests.png)
+
+On the same page, choose a CSV file of points and press **Draw this file**. Try [heart.csv](2026-12-31_scope_clock_wifi/examples/heart.csv), a still, or [cube.csv](2026-12-31_scope_clock_wifi/examples/cube.csv), an animation.
+
+| Columns | What it draws |
+|---|---|
+| `x,y` | One still picture |
+| `frame,x,y` | An animation. A new picture starts whenever `frame` changes |
+| `frame,x,y,draw` | The same, but `draw` 0 travels to that point without drawing |
+
+```
+x,y
+0,0.8
+0.8,-0.6
+-0.8,-0.6
+```
+
+- **Size:** x and y run from -1 to 1, with y up. Anything larger is scaled to fit, with its shape kept.
+- **Path:** points are joined in order, and the last is joined to the first. The beam can't be switched off, so travel moves leave a faint line.
+- **Header row:** optional. With one, the columns can be in any order and extra ones are ignored. Blank lines and lines starting with `#` are skipped.
+- **Speed:** up to 80 pictures a second, set on the page. Pictures with thousands of points may skip some to keep time.
+- **Limits:** 150,000 points and 2,000 pictures. A file that full takes about a minute to send.
+
+If something is wrong with the file, the page names the line and the scope keeps its picture. The last good drawing stays in the Pico's flash when the power goes off.
 
 **About the password:** the hotspot is open and the page is not encrypted, so the password crosses the air in the clear for that one moment. It is then kept unencrypted in the Pico's flash. It is never printed or shown. Press **Forget the saved Wi-Fi** before giving the Pico away.
 
@@ -115,7 +142,7 @@ Over USB serial, `SHOW CLOCK`, `SHOW GLOBE` and `SHOW TESSERACT` do the same.
 | Screen | Meaning |
 |---|---|
 | Clock face | The time is set |
-| Globe or tesseract | Picked on the web page |
+| Globe, tesseract or your drawing | Picked on the web page |
 | Circle with an X | The time isn't set yet, and it is trying the Wi-Fi |
 | SETUP / JOIN / CLOCK | Join the hotspot from a phone |
 | SETUP / 192.168 / .42.1 | A phone has joined: open this address |
@@ -124,7 +151,7 @@ If it already has the time but loses the Wi-Fi, the picture keeps running and it
 
 ## How it works
 
-- Two PWM outputs at 293 kHz, smoothed by the filters, steer the beam. DMA sends 5,860 points per frame, 50 frames a second, so the picture doesn't stutter. The globe and the tesseract use 3,500 points, 84 frames a second.
+- Two PWM outputs at 293 kHz, smoothed by the filters, steer the beam. DMA sends 5,860 points per frame, 50 frames a second, so the picture doesn't stutter. The other pictures use 3,500 points, 84 frames a second.
 - The beam can't be switched off, so the face is drawn as nearly one continuous path.
 - One core draws. The other handles Wi-Fi and asks for network time (NTP) every hour.
 
