@@ -124,6 +124,42 @@ If the clock already has the time but loses the Wi-Fi, it keeps running and show
 python3 2026-12-31_scope_clock_wifi/set_time.py /dev/cu.usbmodemXXXX
 ```
 
+## Saturn in wiggly lines
+
+![Saturn drawn with 50 stacked lines on the scope](images/2027-01-02_saturn_scope.png)
+
+*A screen capture from the same scope. The planet's shadow hides part of the ring on the right.*
+
+This is an experiment with the same Pico and filters, but on the normal time base instead of XY. Channel 1 draws the picture as 50 sweeps, each at its own height, and bigger wiggles make brighter areas. Channel 2 carries a pulse at the start of each sweep, and the scope triggers on it. The picture is drawn once. Then the pulses stop, and infinite persistence holds it on the screen.
+
+The Pico doesn't control the scope: these settings were made over USB from a computer. The program that draws Saturn isn't in this repo.
+
+| Setting | CH1, the picture | CH2, the trigger |
+|---|---|---|
+| Shown | on | off |
+| Probe | 10X | 1X |
+| Scale | 322 mV per division (Vernier on) | 400 mV per division (Vernier on) |
+| Offset | -1.65 V | -1.65 V |
+| Coupling | DC | DC |
+| Bandwidth limit | 20 MHz | 20 MHz |
+| Invert | off | off |
+
+Each probe setting matches the switch on that probe.
+
+| Setting | Value |
+|---|---|
+| Time base | YT (MAIN), 1 ms per division |
+| Horizontal delay | 7.2 ms, which puts the trigger 1.2 ms before the left edge |
+| Trigger | Edge, CH2, rising, 1.65 V, DC coupling |
+| Trigger sweep | Normal |
+| Acquisition | High Resolution, 6,000 points of memory |
+| Display type | Vectors |
+| Persistence | Infinite |
+| Waveform brightness | 100% |
+| Lines | 50, from one pass |
+| Wiggles | 100 per line |
+| Sweep time | 12 ms per line |
+
 ## What's here
 
 | Folder | Contents |
