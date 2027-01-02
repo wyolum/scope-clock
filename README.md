@@ -110,9 +110,20 @@ Over USB serial, `SHOW CLOCK`, `SHOW GLOBE`, `SHOW TESSERACT` and `SHOW CSV` do 
 
 ## Draw from CSV
 
-![Drawings and refused files, simulated](2026-12-31_scope_clock_wifi/2027-01-02_csv_tests.png)
+![The four samples on the scope](2026-12-31_scope_clock_wifi/2027-01-02_csv_samples_on_scope.png)
 
-On the same page, choose a CSV file of points and press **Draw this file**. Try [heart.csv](2026-12-31_scope_clock_wifi/examples/heart.csv), a still, or [cube.csv](2026-12-31_scope_clock_wifi/examples/cube.csv), an animation.
+*The samples below, captured from the scope: heart, cube, knot and tesseract.*
+
+On the same page, choose a CSV file of points and press **Draw this file**.
+
+<img src="2026-12-31_scope_clock_wifi/2027-01-02_csv_web_page.png" width="260" alt="The web page with the Draw from CSV button">
+
+| Sample | Pictures | Points | Size |
+|---|---|---|---|
+| [heart.csv](2026-12-31_scope_clock_wifi/examples/heart.csv) | 1 | 61 | 1 KB |
+| [cube.csv](2026-12-31_scope_clock_wifi/examples/cube.csv) | 120 | 1,920 | 39 KB |
+| [knot.csv](2026-12-31_scope_clock_wifi/examples/knot.csv) | 120 | 36,120 | 653 KB |
+| [tesseract.csv](2026-12-31_scope_clock_wifi/examples/tesseract.csv) | 360 | 11,880 | 222 KB |
 
 | Columns | What it draws |
 |---|---|
@@ -134,6 +145,10 @@ x,y
 - **Limits:** 150,000 points and 2,000 pictures. A file that full takes about a minute to send.
 
 If something is wrong with the file, the page names the line and the scope keeps its picture. The last good drawing stays in the Pico's flash when the power goes off.
+
+![Drawings and refused files, simulated](2026-12-31_scope_clock_wifi/2027-01-02_csv_tests.png)
+
+*Test files and the message each bad one gets, simulated.*
 
 **About the password:** the hotspot is open and the page is not encrypted, so the password crosses the air in the clear for that one moment. It is then kept unencrypted in the Pico's flash. It is never printed or shown. Press **Forget the saved Wi-Fi** before giving the Pico away.
 
