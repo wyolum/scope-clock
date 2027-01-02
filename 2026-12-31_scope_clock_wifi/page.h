@@ -3,6 +3,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "brain.h"
 #include "zones.h"
 
 inline std::string html_escape(const std::string &s) {
@@ -32,7 +33,7 @@ inline std::string page(const std::string &body) {
   return "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
          "<title>Scope clock</title><style>body{font-family:sans-serif;max-width:22em;margin:1em auto;padding:0 1em}"
          "input,select,button{font-size:1.2em;padding:.5em;margin:.3em 0 1em;width:100%;box-sizing:border-box}"
-         ".bad{background:#fdd;padding:.6em}</style></head><body><h2>Scope clock</h2>" + body + "</body></html>";
+         ".bad{background:#fdd;padding:.6em}.on{background:#257de0;color:#fff}</style></head><body><h2>Scope clock</h2>" + body + "</body></html>";
 }
 
 // The list of zones, and the script that asks the phone for its own. If the clock doesn't
@@ -74,8 +75,45 @@ inline std::string setup_page(const std::vector<std::string> &nearby, const char
   return page(s);
 }
 
-inline std::string status_page(const std::string &status, const char *problem, const char *zone) {
-  return page((problem ? "<p class=bad>" + html_escape(problem) + "</p>" : "") + "<p>" + html_escape(status) + "</p>"
+// What the page says about the saved drawing. Empty if there is none.
+inline std::string with_comma(uint32_t n) {
+  std::string s = std::to_string(n);
+  return n < 1000 ? s : s.substr(0, s.size() - 3) + "," + s.substr(s.size() - 3);     // up to 999,999
+}
+inline std::string drawing_text(uint32_t pictures, uint32_t points, float fps) {
+  char speed[20];
+  snprintf(speed, sizeof speed, "%g", fps);
+  return "Saved drawing: " + (pictures == 1 ? "one picture, " : with_comma(pictures) + " pictures at " + speed + " a second, ") + with_comma(points) + " points.";
+}
+
+// Sends a CSV file. The page itself turns away a file far too large to try.
+const uint32_t MAX_FILE_MB = 16;
+inline std::string csv_field(const std::string &drawing) {
+  const std::string mb = std::to_string(MAX_FILE_MB);
+  return "<form method=post action=/csv enctype=multipart/form-data onsubmit=\"var f=document.getElementById('file').files[0],m=document.getElementById('cmsg');"
+         "if(f&&f.size>" + mb + "*1048576){m.className='bad';m.textContent='That file is over " + mb + " MB, which is too large for the clock.';return false;}"
+         "m.className='';m.textContent='Sending. A large file can take a minute.';\">"
+         "<p><b>Draw from CSV</b><br>" + (drawing.empty() ? "" : html_escape(drawing) + "<br>") +
+         "Columns: x,y or frame,x,y or frame,x,y,draw. Up to 150,000 points and 2,000 pictures.</p>"
+         "<label>File<input id=file name=file type=file accept='.csv,.txt,text/csv,text/plain' required></label>"
+         "<label>Pictures a second, for an animation<input name=fps type=number min=0.1 max=80 step=any value=20 required></label>"
+         "<p id=cmsg></p><button>Draw this file</button></form>";
+}
+
+// One button for each picture. The one on the scope now is marked.
+// With no drawing saved, the CSV button asks for a file instead.
+inline std::string pick_field(int pick, bool has_drawing) {
+  std::string s = "<form method=post action=/show><p>On the scope:</p>";
+  for (int i = 0; i < N_PICKS; i++) {
+    const std::string n = PICK_NAMES[i], label = i == VIEW_CSV ? "Draw from CSV" : n;
+    s += "<button name=show value=" + n + (i == VIEW_CSV && !has_drawing ? " onclick=\"document.getElementById('file').click();return false\"" : "") +
+         (i == pick ? " class=on>" + label + " &#10003;" : ">" + label) + "</button>";
+  }
+  return s + "</form>";
+}
+
+inline std::string status_page(const std::string &status, const char *problem, const char *zone, int pick, const std::string &drawing) {
+  return page((problem ? "<p class=bad>" + html_escape(problem) + "</p>" : "") + "<p>" + html_escape(status) + "</p>" + pick_field(pick, !drawing.empty()) + csv_field(drawing) +
               "<form method=post action=/zone>" + zone_field(zone) + "<button>Save time zone</button></form><form method=post action=/forget onsubmit=\"return confirm('Forget the saved Wi-Fi?')\">"
               "<button>Forget the saved Wi-Fi</button></form><p>The clock then opens its own hotspot, CLOCK, to be set up again.</p>");
 }
