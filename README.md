@@ -1,6 +1,6 @@
 # Scope clock
 
-An analog clock drawn on an oscilloscope in XY mode by a Raspberry Pi Pico 2 W. It gets the time over Wi-Fi, so it can run from the scope's own USB port with no computer.
+An analog clock drawn on an oscilloscope in XY mode by a Raspberry Pi Pico 2 W. It gets the time over Wi-Fi, so it can run from the scope's own USB port with no computer. It can also show a turning globe or a turning tesseract, picked from a web page.
 
 ![The clock running on a Rigol DS1054Z](images/2026-12-31_scope_clock_photo.jpg)
 
@@ -95,7 +95,18 @@ python3 2026-12-31_scope_clock/scope_xy.py restore
 5. Check the time zone, which is read from your phone, and press **Save and connect**.
 6. The `CLOCK` hotspot goes away, and the scope should show the time within a minute. If the setup screen comes back, the password was probably wrong.
 
-Later, `http://scopeclock.local` on the same Wi-Fi lets you change the time zone or forget the Wi-Fi.
+Later, `http://scopeclock.local` on the same Wi-Fi lets you pick the picture, change the time zone or forget the Wi-Fi.
+
+## Pick a picture
+
+![The three views, simulated](2026-12-31_scope_clock_wifi/2027-01-02_three_views_simulated.png)
+
+Open `http://scopeclock.local` and press **Clock**, **Globe** or **Tesseract**. The scope changes at once, and the choice is kept when the power goes off. The time keeps running and syncing behind the globe and the tesseract.
+
+- **Globe:** one turn in 48 seconds, seen from 15 degrees north.
+- **Tesseract:** a cube in four dimensions, one turn in 12 seconds. All 32 edges are one closed line.
+
+Over USB serial, `SHOW CLOCK`, `SHOW GLOBE` and `SHOW TESSERACT` do the same.
 
 **About the password:** the hotspot is open and the page is not encrypted, so the password crosses the air in the clear for that one moment. It is then kept unencrypted in the Pico's flash. It is never printed or shown. Press **Forget the saved Wi-Fi** before giving the Pico away.
 
@@ -104,15 +115,16 @@ Later, `http://scopeclock.local` on the same Wi-Fi lets you change the time zone
 | Screen | Meaning |
 |---|---|
 | Clock face | The time is set |
+| Globe or tesseract | Picked on the web page |
 | Circle with an X | The time isn't set yet, and it is trying the Wi-Fi |
 | SETUP / JOIN / CLOCK | Join the hotspot from a phone |
 | SETUP / 192.168 / .42.1 | A phone has joined: open this address |
 
-If the clock already has the time but loses the Wi-Fi, it keeps running and shows the setup words for 5 seconds in every 30.
+If it already has the time but loses the Wi-Fi, the picture keeps running and it shows the setup words for 5 seconds in every 30.
 
 ## How it works
 
-- Two PWM outputs at 293 kHz, smoothed by the filters, steer the beam. DMA sends 5,860 points per frame, 50 frames a second, so the picture doesn't stutter.
+- Two PWM outputs at 293 kHz, smoothed by the filters, steer the beam. DMA sends 5,860 points per frame, 50 frames a second, so the picture doesn't stutter. The globe and the tesseract use 3,500 points, 84 frames a second.
 - The beam can't be switched off, so the face is drawn as nearly one continuous path.
 - One core draws. The other handles Wi-Fi and asks for network time (NTP) every hour.
 
@@ -137,6 +149,8 @@ The folders sit side by side because the scripts look for each other there. To r
 ```
 python3 2026-12-31_scope_clock_wifi/sim/test_all.py
 ```
+
+The globe's coastlines are from [Natural Earth](https://www.naturalearthdata.com) 1:110m land, which is public domain.
 
 The date formula in `timekeeping.h` closely follows the one published by Howard Hinnant.
 

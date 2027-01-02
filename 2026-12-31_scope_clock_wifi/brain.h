@@ -8,6 +8,7 @@
 //            unless somebody is using the hotspot.
 #pragma once
 #include <stdint.h>
+#include <strings.h>
 
 struct Radio {
   virtual void join(bool test) = 0;            // may take a while; test: a made-up network that doesn't exist
@@ -119,14 +120,29 @@ class Brain {
   }
 };
 
-// What the scope should show.
-enum View { VIEW_CLOCK, VIEW_NOT_SET, VIEW_JOIN_HOTSPOT, VIEW_OPEN_PAGE };
+// What the scope should show. The first three can be picked on the page.
+enum View { VIEW_CLOCK, VIEW_GLOBE, VIEW_TESSERACT, VIEW_NOT_SET, VIEW_JOIN_HOTSPOT, VIEW_OPEN_PAGE };
+const int N_PICKS = 3;
+const char *const PICK_NAMES[N_PICKS] = {"Clock", "Globe", "Tesseract"};
 
-// up_s: seconds since power-up. With a good time and the hotspot up, the clock shows and the
-// setup words take over for 5 seconds in every 30.
-inline View choose_view(bool time_set, bool setup, int phones, uint32_t up_s) {
-  if (!setup) return time_set ? VIEW_CLOCK : VIEW_NOT_SET;
+// -1 if there is no such picture. Capitals don't matter.
+inline int pick_from_name(const char *name) {
+  for (int i = 0; i < N_PICKS; i++) if (!strcasecmp(name, PICK_NAMES[i])) return i;
+  return -1;
+}
+
+// The pick is saved as one word, apart from the Wi-Fi record, so that record never has to change.
+// Anything else in flash, such as what an older version left there, means the clock.
+const uint32_t PICK_MAGIC = 0x53435600;
+inline uint32_t pick_to_word(int pick) { return PICK_MAGIC + pick; }
+inline int pick_from_word(uint32_t w) { return w - PICK_MAGIC < (uint32_t)N_PICKS ? (int)(w - PICK_MAGIC) : (int)VIEW_CLOCK; }
+
+// up_s: seconds since power-up. With a good time and the hotspot up, the picked picture shows
+// and the setup words take over for 5 seconds in every 30.
+inline View choose_view(int pick, bool time_set, bool setup, int phones, uint32_t up_s) {
+  View picture = pick == VIEW_CLOCK && !time_set ? VIEW_NOT_SET : (View)pick;
+  if (!setup) return picture;
   if (phones > 0) return VIEW_OPEN_PAGE;
-  if (time_set && up_s % 30 < 25) return VIEW_CLOCK;
+  if (time_set && up_s % 30 < 25) return picture;
   return VIEW_JOIN_HOTSPOT;
 }

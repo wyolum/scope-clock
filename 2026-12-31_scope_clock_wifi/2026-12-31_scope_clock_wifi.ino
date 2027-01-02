@@ -1,12 +1,13 @@
 // An analog clock for an oscilloscope in XY mode, on a Raspberry Pi Pico 2 W,
 // that gets the time over Wi-Fi. No computer needed once the Wi-Fi is set up.
+// It can show a turning globe or tesseract instead. The clock keeps time behind them.
 //
 //   GP16 (pin 21) = X, through two RC stages to scope CH1
 //   GP17 (pin 22) = Y, through two RC stages to scope CH2
 //   GND  (pin 23) = both probe grounds
 //   Each stage: 220 ohm in series, then 100 nF to ground.
 //
-// The second core draws the face and handles serial. The first core does nothing but
+// The second core draws the picture and handles serial. The first core does nothing but
 // Wi-Fi, so waiting for a network never holds up the second hand. DMA plays the
 // picture by itself, so neither core can make it stutter.
 //
@@ -14,10 +15,12 @@
 // CLOCK with a setup page (brain.h has the flow, page.h the pages). The hotspot is
 // open, so the Wi-Fi password crosses the air unencrypted for that one moment.
 // Network name, password and time zone are kept in the Pico's flash. They are never
-// printed. Once joined, http://scopeclock.local can change the zone or forget the Wi-Fi.
+// printed. Once joined, http://scopeclock.local can pick the picture,
+// change the zone or forget the Wi-Fi. The pick is kept in flash too.
 //
 // Serial, a status line once a second, and these commands:
 //   SET hh:mm:ss   set the time (set_time.py does this). The next network time replaces it.
+//   SHOW CLOCK     or GLOBE or TESSERACT: the same as picking it on the page
 //   WIFI CLEAR     forget the saved Wi-Fi
 //   WIFI TEST      try to join a network that doesn't exist, once, to test the radio
 //
@@ -36,6 +39,8 @@
 #include "hardware/pwm.h"
 #include "pico/mutex.h"
 #include "face.h"
+#include "globe.h"
+#include "tesseract.h"
 #include "timekeeping.h"
 #include "brain.h"
 #include "page.h"
@@ -51,7 +56,8 @@ Clock the_clock;                       // only with clock_lock held
 volatile uint64_t synced_us = 0;       // under clock_lock too: the last network time
 volatile int net_state = Brain::STARTING, net_phones = 0;
 volatile int net_nearby = -1;           // networks found for the setup page; -1: the hotspot didn't open
-enum Request { NONE, CLEAR_WIFI, TEST_WIFI };
+volatile int picked = VIEW_CLOCK;      // one of the first N_PICKS views
+enum Request { NONE, CLEAR_WIFI, TEST_WIFI, SHOW };     // SHOW + n: pick picture n
 volatile int request = NONE;           // from serial to the Wi-Fi core
 
 struct ClockLock {
@@ -66,6 +72,8 @@ struct Saved {
   uint32_t sum;
 } saved;
 const uint32_t SAVED_MAGIC = 0x53435731;   // "SCW1"
+const int PICK_AT = 192;                   // in flash, clear of the record above
+static_assert(sizeof(Saved) == 148, "the saved Wi-Fi record must keep its shape");
 
 uint32_t saved_sum() {
   uint32_t h = 2166136261u;
@@ -84,6 +92,9 @@ bool store() {
 bool load() {
   EEPROM.begin(256);
   EEPROM.get(0, saved);
+  uint32_t word = 0;
+  EEPROM.get(PICK_AT, word);
+  picked = pick_from_word(word);
   bool good = saved.magic == SAVED_MAGIC && saved.sum == saved_sum() && !saved.name[32] && !saved.pass[63] && !saved.zone[39];
   if (!good) memset(&saved, 0, sizeof saved);
   if (saved.zone[0]) {
@@ -91,6 +102,13 @@ bool load() {
     if (!the_clock.zone.set(saved.zone)) saved.zone[0] = 0;
   }
   return saved.name[0] && saved.zone[0];
+}
+
+// Show it now and keep it. Writes flash only if it changed.
+bool pick(int n) {
+  picked = n;
+  EEPROM.put(PICK_AT, pick_to_word(n));
+  return EEPROM.commit();
 }
 
 // ---------- first core: the radio ----------
@@ -207,7 +225,7 @@ void main_page(const char *problem) {
     send_page(problem ? 400 : 200, setup_page(nearby, problem, brain.has_saved));
   } else {
     send_page(problem ? 400 : 200, status_page(synced_us ? "Connected. The time comes from the network." : "Connected, but no time from the network yet. Still trying.",
-                                              problem, saved.zone));
+                                              problem, saved.zone, picked));
   }
 }
 
@@ -248,6 +266,15 @@ void handle_zone() {
   main_page(nullptr);
 }
 
+void handle_show() {
+  int n = pick_from_name(arg("show").c_str());
+  if (n < 0) return main_page("The clock doesn't have that picture.");
+  if (!pick(n)) return main_page("It's on the scope, but the Pico couldn't save it. Try again.");
+  brain.page_used();
+  server.sendHeader("Location", "/");           // so reloading the page doesn't pick again
+  server.send(303, "text/plain", "");
+}
+
 bool forget() {
   char zone[sizeof saved.zone];
   strlcpy(zone, saved.zone, sizeof zone);
@@ -269,6 +296,7 @@ void setup() {
   server.on("/", []() { main_page(nullptr); });
   server.on("/save", HTTP_POST, handle_save);
   server.on("/zone", handle_zone);
+  server.on("/show", HTTP_POST, handle_show);
   server.on("/forget", HTTP_POST, handle_forget);
   server.onNotFound([]() { main_page(nullptr); });
   brain.begin(load());
@@ -278,6 +306,7 @@ void loop() {
   static int was = Brain::STARTING;
   if (request == CLEAR_WIFI) forget();
   if (request == TEST_WIFI) brain.test();
+  if (request >= SHOW && !pick(request - SHOW)) Serial.println("SCOPE CLOCK: couldn't save the picture choice");
   request = NONE;
   brain.step();
   if (brain.state != was && brain.state == Brain::RUNNING) radio.joined();
@@ -293,9 +322,12 @@ void loop() {
 // ---------- second core: the picture ----------
 const uint PIN_X = 16, PIN_Y = 17;     // must be channels A and B of one slice
 Face face;
+Globe globe;
+Tesseract tesseract;
+const float GLOBE_TURN_S = 48, TESSERACT_TURN_S = 12;
 uint32_t frames[2][FRAME_SAMPLES];
 const uint32_t *volatile next_frame = frames[0];   // DMA reads this at the end of every frame
-int shown = 0;
+int shown = 0, drawn = 0;              // drawn: pictures since the last status line
 int dma_data = -1, dma_ctrl = -1;
 
 // Never fail quietly: stop the picture, so it can't show a wrong time, and say why over and over.
@@ -307,22 +339,39 @@ void die(const char *what) {
   }
 }
 
+// How far through a turn, 0 to 1.
+float turn(float seconds) {
+  uint64_t us = seconds * 1000000;
+  return (float)(time_us_64() % us) / us;
+}
+
 // Draw into the buffer that isn't on screen, then swap at the end of a frame.
 void redraw(View view, uint32_t second_of_day) {
-  static uint64_t swapped_us = 0;
-  while (time_us_64() - swapped_us < 45000) {}     // let DMA leave the old buffer: over 2 frames
-  int spare = 1 - shown;
-  switch (view) {
-    case VIEW_CLOCK: face.clock(second_of_day, frames[spare]); break;
-    case VIEW_NOT_SET: face.not_set(frames[spare]); break;
-    case VIEW_JOIN_HOTSPOT: face.text("SETUP", "JOIN", HOTSPOT, frames[spare]); break;
-    case VIEW_OPEN_PAGE: face.text("SETUP", "192.168", ".42.1", frames[spare]); break;
+  uint64_t start = time_us_64();       // wait until DMA has left the old buffer, up to one frame
+  while (true) {
+    uint32_t a = dma_hw->ch[dma_data].read_addr, lo = (uint32_t)frames[shown];
+    if (a > lo && a < lo + sizeof frames[0]) break;
+    if (time_us_64() - start > 100000) die("the picture DMA never moved on");
   }
-  if (!face.complete()) die("the drawing has too many pieces");
+  int spare = 1 - shown;
+  uint32_t *out = frames[spare];
+  switch (view) {
+    case VIEW_CLOCK: face.clock(second_of_day, out); break;
+    case VIEW_GLOBE: globe.view(-1.48f - TAU * turn(GLOBE_TURN_S), out); break;   // the Earth turns west to east; starts on the Americas
+    case VIEW_TESSERACT: tesseract.view(turn(TESSERACT_TURN_S), out); break;
+    case VIEW_NOT_SET: face.not_set(out); break;
+    case VIEW_JOIN_HOTSPOT: face.text("SETUP", "JOIN", HOTSPOT, out); break;
+    case VIEW_OPEN_PAGE: face.text("SETUP", "192.168", ".42.1", out); break;
+  }
+  if (!face.complete() || !globe.complete()) die("the drawing has too many pieces");
   __dmb();
-  next_frame = frames[spare];
+  // The length and the buffer both take effect when the frame now playing ends, so change them together.
+  uint32_t irq = save_and_disable_interrupts();
+  dma_hw->ch[dma_data].transfer_count = view == VIEW_GLOBE || view == VIEW_TESSERACT ? SHORT_SAMPLES : FRAME_SAMPLES;
+  next_frame = out;
+  restore_interrupts(irq);
   shown = spare;
-  swapped_us = time_us_64();
+  drawn++;
 }
 
 void start_picture() {
@@ -375,6 +424,8 @@ void status(Clock::Source source, uint32_t s, uint32_t since_sync_s) {
   else Serial.printf("SCOPE CLOCK %02lu:%02lu:%02lu", s / 3600, s / 60 % 60, s % 60);
   if (source == Clock::FROM_MAC) Serial.print(" | set from the Mac");
   if (source == Clock::FROM_NETWORK) Serial.printf(" | network time, %lu min old", since_sync_s / 60);
+  if (picked != VIEW_CLOCK) Serial.printf(" | showing the %s, %d pictures", PICK_NAMES[picked], drawn);
+  drawn = 0;
   Serial.printf(" | %s", NET[net_state]);
   if (net_state == Brain::SETUP && net_nearby < 0) Serial.print(" NOT WORKING: it couldn't be opened, retrying in a few minutes");
   else if (net_state == Brain::SETUP) Serial.printf(", %d joined, %d networks in its list", (int)net_phones, (int)net_nearby);
@@ -390,11 +441,15 @@ void command(const char *text) {
   } else if (!strcmp(text, "WIFI TEST")) {
     request = TEST_WIFI;
     Serial.println("SCOPE CLOCK OK, trying a network that doesn't exist");
+  } else if (!strncasecmp(text, "SHOW ", 5) && pick_from_name(text + 5) >= 0) {
+    int n = pick_from_name(text + 5);
+    request = SHOW + n;
+    Serial.printf("SCOPE CLOCK OK, showing the %s\n", PICK_NAMES[n]);
   } else if (sscanf(text, "SET %2u:%2u:%2u%c", &h, &m, &s, &extra) == 3 && h < 24 && m < 60 && s < 60) {
     { ClockLock l; the_clock.set_local(h * 3600 + m * 60 + s, time_us_64()); }
     Serial.printf("SCOPE CLOCK OK, set to %02u:%02u:%02u\n", h, m, s);
   } else {
-    Serial.println("SCOPE CLOCK: didn't understand that. Use SET hh:mm:ss, WIFI CLEAR or WIFI TEST");   // not repeated: it could be a password
+    Serial.println("SCOPE CLOCK: didn't understand that. Use SET hh:mm:ss, SHOW CLOCK, SHOW GLOBE, SHOW TESSERACT, WIFI CLEAR or WIFI TEST");   // not repeated: it could be a password
   }
 }
 
@@ -434,12 +489,14 @@ void loop1() {
     since = (now - synced_us) / 1000000;
   }
   uint32_t up = now / 1000000, tick = source == Clock::NOT_SET ? up : s;
-  View view = choose_view(source != Clock::NOT_SET, net_state == Brain::SETUP, net_phones, up);
-  if (tick == last && view == last_view) return;
+  View view = choose_view(picked, source != Clock::NOT_SET, net_state == Brain::SETUP, net_phones, up);
+  bool moving = view == VIEW_GLOBE || view == VIEW_TESSERACT;
+  if (tick == last && view == last_view && !moving) return;
   bool new_second = tick != last;
   last = tick;
   last_view = view;
   redraw(view, s);
+  if (!new_second) return;
   check_picture();
-  if (new_second) status(source, s, since);
+  status(source, s, since);
 }

@@ -55,17 +55,41 @@ class Tags(html.parser.HTMLParser):
         self.names, self.options = [], 0
 
     def handle_starttag(self, tag, attrs):
-        self.names += [v for k, v in attrs if k == "name" and tag in ("input", "select")]
+        self.names += [v for k, v in attrs if k == "name" and tag in ("input", "select", "button")]
         self.options += tag == "option"
 
 
-for p, want in (("page", ["pick", "other", "pass", "zone"]), ("status", ["zone"])):
+for p, want in (("page", ["pick", "other", "pass", "zone"]), ("status", ["show"] * 3 + ["zone"])):
     text = subprocess.run([EXE, p], capture_output=True, text=True, check=True).stdout
     t = Tags()
     t.feed(text)
     good = t.names == want
     ok &= good
     print(f"{p} page: {len(text)} bytes, fields {t.names}, {t.options} options", "ok" if good else "WRONG")
+
+# ---- the three views to pick from ----
+def screen(args):
+    """What the scope shows: 24 ms through the filters, as dots."""
+    xy = np.array(subprocess.run([EXE, *args], capture_output=True, text=True, check=True).stdout.split(), float).reshape(-1, 2)
+    x, y = (rc2(np.tile(xy[:, k], 3), 512, 220, 220) for k in (0, 1))
+    window = round(len(x) * 0.024 / (3 * len(xy) * 512 / 150e6))
+    x, y = x[-window:], y[-window:]
+    img, rng = np.zeros((480, 480)), np.random.default_rng(1)
+    px = [np.round(239.5 + s * (np.repeat(v, 3) + rng.normal(0, .004, 3 * len(v)) - 1.65) / .4 * 60).astype(int) for v, s in ((x, 1), (y, -1))]
+    img[np.clip(px[1], 0, 479), np.clip(px[0], 0, 479)] = 1
+    return np.dstack([img, img, img * 0])
+
+
+fig, axes = plt.subplots(3, 4, figsize=(16, 12.6), facecolor="white")
+for row, (title, views) in zip(axes, (("Clock", [[str(h * 3600 + m * 60 + s)] for h, m, s in ((10, 9, 36), (1, 30, 0), (6, 0, 15), (12, 45, 50))]),
+                                      ("Globe", [["globe", str(k / 4)] for k in range(4)]), ("Tesseract", [["tesseract", str(k / 8)] for k in range(4)]))):
+    for ax, v in zip(row, views):
+        ax.imshow(screen(v), interpolation="nearest")
+        ax.set(xticks=[], yticks=[])
+    row[0].set_ylabel(title, fontsize=18)
+fig.suptitle("The three views, simulated from the Pico's own code and the filters", fontsize=18)
+fig.tight_layout()
+fig.savefig(os.path.join(HERE, "..", "2027-01-02_three_views_simulated.png"), dpi=75)
 
 # ---- the picture ----
 fig = plt.figure(figsize=(16, 16.5), facecolor="white")

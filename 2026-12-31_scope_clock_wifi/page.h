@@ -3,6 +3,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "brain.h"
 #include "zones.h"
 
 inline std::string html_escape(const std::string &s) {
@@ -32,7 +33,7 @@ inline std::string page(const std::string &body) {
   return "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'>"
          "<title>Scope clock</title><style>body{font-family:sans-serif;max-width:22em;margin:1em auto;padding:0 1em}"
          "input,select,button{font-size:1.2em;padding:.5em;margin:.3em 0 1em;width:100%;box-sizing:border-box}"
-         ".bad{background:#fdd;padding:.6em}</style></head><body><h2>Scope clock</h2>" + body + "</body></html>";
+         ".bad{background:#fdd;padding:.6em}.on{background:#257de0;color:#fff}</style></head><body><h2>Scope clock</h2>" + body + "</body></html>";
 }
 
 // The list of zones, and the script that asks the phone for its own. If the clock doesn't
@@ -74,8 +75,18 @@ inline std::string setup_page(const std::vector<std::string> &nearby, const char
   return page(s);
 }
 
-inline std::string status_page(const std::string &status, const char *problem, const char *zone) {
-  return page((problem ? "<p class=bad>" + html_escape(problem) + "</p>" : "") + "<p>" + html_escape(status) + "</p>"
+// One button for each picture. The one on the scope now is marked.
+inline std::string pick_field(int pick) {
+  std::string s = "<form method=post action=/show><p>On the scope:</p>";
+  for (int i = 0; i < N_PICKS; i++) {
+    const std::string n = PICK_NAMES[i];
+    s += "<button name=show value=" + n + (i == pick ? " class=on>" + n + " &#10003;" : ">" + n) + "</button>";
+  }
+  return s + "</form>";
+}
+
+inline std::string status_page(const std::string &status, const char *problem, const char *zone, int pick) {
+  return page((problem ? "<p class=bad>" + html_escape(problem) + "</p>" : "") + "<p>" + html_escape(status) + "</p>" + pick_field(pick) +
               "<form method=post action=/zone>" + zone_field(zone) + "<button>Save time zone</button></form><form method=post action=/forget onsubmit=\"return confirm('Forget the saved Wi-Fi?')\">"
               "<button>Forget the saved Wi-Fi</button></form><p>The clock then opens its own hotspot, CLOCK, to be set up again.</p>");
 }

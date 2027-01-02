@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <functional>
 #include "../face.h"
+#include "../globe.h"
+#include "../tesseract.h"
 #include "../timekeeping.h"
 #include "../brain.h"
 #include "../page.h"
@@ -55,7 +57,7 @@ void scenario(const char *name, bool saved, uint64_t minutes, std::function<void
   while (r.t < minutes * MIN) {
     if (e < events.size() && r.t >= events[e].at) events[e++].run(b);
     b.step();
-    View v = choose_view(r.time_set, b.state == Brain::SETUP, b.phones, r.t / 1000);
+    View v = choose_view(VIEW_CLOCK, r.time_set, b.state == Brain::SETUP, b.phones, r.t / 1000);
     check(r.time_set || v != VIEW_CLOCK, "showed a clock face with no time");
     check(r.time_set || b.state == Brain::SETUP || v == VIEW_NOT_SET, "didn't show that the time isn't set");
     int code = b.state * 10 + r.time_set;
@@ -90,6 +92,95 @@ void brain_tests() {
            [](FakeRadio &r, Brain &b) { check(b.state == Brain::SETUP && r.joins == 1 && !b.has_saved, "cleared"); });
   scenario("Radio test", false, 5, [](FakeRadio &) {}, {{MIN, [](Brain &b) { b.test(); }}},
            [](FakeRadio &r, Brain &b) { check(b.state == Brain::SETUP && r.tests == 1 && !b.has_saved, "radio test"); });
+}
+
+// ---- the three pictures ----
+void pick_tests() {
+  for (int i = 0; i < N_PICKS; i++) {
+    check(pick_from_word(pick_to_word(i)) == i && pick_from_name(PICK_NAMES[i]) == i, "a pick survives saving");
+    check(choose_view(i, true, false, 0, 7) == i, "the pick shows");
+    check(choose_view(i, true, true, 0, 7) == i && choose_view(i, true, true, 0, 27) == VIEW_JOIN_HOTSPOT, "setup words take turns with the pick");
+    check(choose_view(i, false, true, 0, 7) == VIEW_JOIN_HOTSPOT && choose_view(i, true, true, 1, 7) == VIEW_OPEN_PAGE, "setup shows over any pick");
+    check(choose_view(i, false, false, 0, 7) == (i == VIEW_CLOCK ? VIEW_NOT_SET : i), "only the clock needs the time");
+  }
+  for (uint32_t w : {0u, ~0u, PICK_MAGIC - 1, PICK_MAGIC + N_PICKS, 0x53435731u}) check(pick_from_word(w) == VIEW_CLOCK, "a blank or old flash means the clock");
+  check(pick_from_name("globe") == VIEW_GLOBE && pick_from_name("") < 0 && pick_from_name("Globe ") < 0, "picture names");
+}
+
+// The two filter stages, as the scope sees them.
+struct Filter {
+  double v[2][2] = {{256, 256}, {256, 256}};
+  void in(uint32_t w, double *o) {
+    const double u[2] = {(double)(w & 65535), (double)(w >> 16)}, h = 512 / 150e6 / 8 / 1e-7;
+    for (int s = 0; s < 8; s++)
+      for (int k = 0; k < 2; k++) {
+        double i1 = (u[k] - v[0][k]) / 260, i2 = (v[0][k] - v[1][k]) / 220;
+        v[0][k] += (i1 - i2) * h;
+        v[1][k] += i2 * h;
+      }
+    o[0] = v[1][0]; o[1] = v[1][1];
+  }
+};
+
+// Goes round a whole turn. Every new picture must start where the last one ended, or a stray line shows:
+// the line after the change must match the same picture repeated.
+template <class Draw> void handovers(const char *name, int pictures, Draw draw) {
+  static uint32_t a[SHORT_SAMPLES], b[SHORT_SAMPLES];
+  int stray = 0;
+  double worst = 0;
+  draw(0.0f, a);
+  for (int t = 1; t <= pictures; t++) {
+    draw((float)t / pictures, b);
+    Filter f, same;
+    double x[2], y[2];
+    for (uint32_t w : a) f.in(w, x);
+    for (uint32_t w : b) same.in(w, y);
+    int off = 0;
+    for (int k = 0; k < 400; k++) {
+      f.in(b[k], x); same.in(b[k], y);
+      if (k < 10) continue;
+      double d = hypot(x[0] - y[0], x[1] - y[1]);
+      off += d > 12;
+      worst = std::max(worst, d);
+    }
+    stray += off > 5;
+    memcpy(a, b, sizeof a);
+  }
+  printf("%s: %d of %d picture changes leave a stray line, worst %.1f counts off\n", name, stray, pictures, worst);
+  check(!stray, "no stray lines between pictures");
+}
+
+Globe globe;
+Tesseract tesseract;
+void globe_at(float turn, uint32_t *out) { globe.view(-1.48f - TAU * turn, out); }
+
+void moving_tests() {
+  static uint32_t out[SHORT_SAMPLES];
+  int hops = 0;
+  for (int i = 0; i < 4800; i++) {
+    globe_at(i / 4800.0f, out);
+    hops += globe.hops();
+    check(globe.complete(), "globe complete");
+  }
+  check(!hops, "the globe never jumps");
+  bool seen[16][16] = {};
+  for (int i = 0; i < 32; i++) {
+    int a = TESSERACT_WALK[i], b = TESSERACT_WALK[i + 1], d = a ^ b;
+    check(d && !(d & (d - 1)) && !seen[a][b], "a tesseract edge, drawn once");
+    seen[a][b] = seen[b][a] = true;
+  }
+  check(TESSERACT_WALK[0] == TESSERACT_WALK[32], "the tesseract closes");
+  double far = 0;
+  for (int i = 0; i < 2400; i++) {
+    tesseract.view(i / 2400.0f, out);
+    Filter f;
+    double x[2];
+    for (int again = 0; again < 2; again++)
+      for (uint32_t w : out) { f.in(w, x); if (again) far = std::max({far, fabs(x[0] - 256), fabs(x[1] - 256)}); }
+  }
+  check(far < SHORT_RIM * 1.02 && far > SHORT_RIM * 0.97, "the tesseract just fits");
+  handovers("globe", 48 * 18, globe_at);                     // about what the Pico draws in a turn
+  handovers("tesseract", 12 * 60, [](float t, uint32_t *o) { tesseract.view(t, o); });
 }
 
 // ---- time answers ----
@@ -134,6 +225,11 @@ void page_tests() {
   std::string s = setup_page(n, "bad <b>", true);
   check(s.find("<script>alert") == std::string::npos && s.find("&lt;script&gt;alert") != std::string::npos, "network names are made safe");
   check(s.find("a&quot;b&#39;c&amp;d") != std::string::npos && s.find("caf\xc3\xa9") != std::string::npos, "odd names survive");
+  for (int i = 0; i < N_PICKS; i++) {
+    std::string p = status_page("ok", nullptr, "US/Eastern", i);
+    size_t on = p.find("class=on");
+    check(on != std::string::npos && p.find("class=on", on + 1) == std::string::npos && p.find(std::string("value=") + PICK_NAMES[i] + " class=on") != std::string::npos, "the page marks the pick");
+  }
   check(!wifi_problem("home", "12345678") && !wifi_problem("open", "") && wifi_problem("", "12345678") && wifi_problem("home", "1234567") &&
         wifi_problem(std::string(33, 'x'), "12345678") && wifi_problem("home", std::string(64, 'x')), "name and password limits");
 }
@@ -169,13 +265,15 @@ int main(int argc, char **argv) {
     else if (a == "open") f.text("SETUP", "192.168", ".42.1", out);
     else if (a == "unset") f.not_set(out);
     else if (a == "page") { printf("%s", setup_page({"Home network", "Neighbor"}, nullptr, false).c_str()); return 0; }
-    else if (a == "status") { printf("%s", status_page("Connected. The time comes from the network.", nullptr, "America/Phoenix").c_str()); return 0; }
+    else if (a == "status") { printf("%s", status_page("Connected. The time comes from the network.", nullptr, "America/Phoenix", VIEW_GLOBE).c_str()); return 0; }
+    else if (a == "globe") globe_at(atof(argv[2]), out);
+    else if (a == "tesseract") tesseract.view(atof(argv[2]), out);
     else f.clock(atoi(argv[1]), out);
     if (!f.complete()) return 2;
-    for (int i = 0; i < FRAME_SAMPLES; i++) printf("%u %u\n", out[i] & 0xffff, out[i] >> 16);
+    for (int i = 0; i < (argc > 2 ? SHORT_SAMPLES : FRAME_SAMPLES); i++) printf("%u %u\n", out[i] & 0xffff, out[i] >> 16);
     return 0;
   }
-  brain_tests(); ntp_tests(); clock_tests(); page_tests(); zones();
+  brain_tests(); pick_tests(); moving_tests(); ntp_tests(); clock_tests(); page_tests(); zones();
   for (int s = 0; s < 86400; s += 7) { f.clock(s, out); check(f.complete(), "clock face complete"); }
   printf("%d checks, %d failed\n", checks, bad);
   return bad != 0;
