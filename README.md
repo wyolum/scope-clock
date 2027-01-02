@@ -124,6 +124,18 @@ If the clock already has the time but loses the Wi-Fi, it keeps running and show
 python3 2026-12-31_scope_clock_wifi/set_time.py /dev/cu.usbmodemXXXX
 ```
 
+## Globe and tesseract
+
+![A globe on the scope, showing the Americas](images/2027-01-02_globe_scope.png)
+
+*A turning globe with coastlines and a grid, caught with the Americas in view.*
+
+![A tesseract on the scope](images/2027-01-02_tesseract_scope.png)
+
+*A tesseract, the four-dimensional version of a cube, as it rotates.*
+
+Both are screen captures from the same scope. They use the same Pico, filters and XY settings as the clock. The programs that draw them aren't in this repo.
+
 ## Saturn in wiggly lines
 
 ![Saturn drawn with 50 stacked lines on the scope](images/2027-01-02_saturn_scope.png)
