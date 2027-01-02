@@ -126,15 +126,15 @@ python3 2026-12-31_scope_clock_wifi/set_time.py /dev/cu.usbmodemXXXX
 
 ## Globe and tesseract
 
-![A globe turning on the scope](images/2027-01-02_globe_on_scope.gif)
+![A globe turning on the scope](images/2027-01-02_globe_on_scope_steady.gif)
 
 *A globe with coastlines and a grid, turning on the scope.*
 
-![A tesseract rotating on the scope](images/2027-01-02_tesseract_on_scope.gif)
+![A tesseract rotating on the scope](images/2027-01-02_tesseract_on_scope_steady.gif)
 
 *A tesseract, the four-dimensional version of a cube, rotating.*
 
-Both were filmed from the same scope with a phone. They use the same Pico, filters and XY settings as the clock. The programs that draw them aren't in this repo.
+Both were filmed from the same scope with a phone, then stabilized and cleaned up. They use the same Pico, filters and XY settings as the clock. The programs that draw them aren't in this repo.
 
 ## Saturn in wiggly lines
 
